@@ -294,6 +294,9 @@ export default class HomePage {
               <button type="button" class="btn btn-xs btn-primary btn-popup-sync" data-story-id="${story.id}">
                 Lihat di Daftar ↓
               </button>
+              <a href="#/stories/${escapeHtml(story.id)}" class="btn btn-xs btn-outline">
+                Detail
+              </a>
             </div>
           </div>
         </div>
@@ -461,20 +464,36 @@ export default class HomePage {
                       <span class="coord-label">Koordinat:</span>
                       <code class="coord-value">${lat.toFixed(4)}, ${lon.toFixed(4)}</code>
                     </div>
-                    <button 
-                      type="button" 
-                      class="btn btn-sm btn-primary btn-focus-map" 
-                      data-story-id="${story.id}"
-                      aria-label="Lihat lokasi ${escapeHtml(story.name)} di peta"
-                    >
-                      ${navigationIcon}
-                      <span>Lihat di Peta</span>
-                    </button>
+                    <div class="card-footer-actions">
+                      <a
+                        href="#/stories/${escapeHtml(story.id)}"
+                        class="btn btn-sm btn-outline"
+                        aria-label="Lihat detail cerita ${escapeHtml(story.name)}"
+                      >
+                        Detail
+                      </a>
+                      <button 
+                        type="button" 
+                        class="btn btn-sm btn-primary btn-focus-map" 
+                        data-story-id="${story.id}"
+                        aria-label="Lihat lokasi ${escapeHtml(story.name)} di peta"
+                      >
+                        ${navigationIcon}
+                        <span>Lihat di Peta</span>
+                      </button>
+                    </div>
                   `
             : `
                     <div class="no-coords-notice">
                       <span>Lokasi tidak disertakan pada cerita ini</span>
                     </div>
+                    <a
+                      href="#/stories/${escapeHtml(story.id)}"
+                      class="btn btn-sm btn-outline"
+                      aria-label="Lihat detail cerita ${escapeHtml(story.name)}"
+                    >
+                      Detail
+                    </a>
                   `
           }
               </div>

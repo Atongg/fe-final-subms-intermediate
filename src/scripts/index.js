@@ -2,6 +2,7 @@ import 'leaflet/dist/leaflet.css';
 import '../styles/styles.css';
 
 import App from './pages/app.js';
+import NotificationHelper from './utils/notification-helper.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
   const app = new App({
@@ -19,6 +20,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         mainContent.setAttribute('tabindex', '-1');
         mainContent.focus();
         mainContent.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+  }
+
+  if ('serviceWorker' in navigator) {
+    NotificationHelper.registerServiceWorker().catch((error) => {
+      console.warn('Registrasi Service Worker gagal:', error);
+    });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'NAVIGATE_TO' && event.data?.hash) {
+        window.location.hash = event.data.hash;
       }
     });
   }

@@ -1,13 +1,18 @@
 import routes from '../routes/routes.js';
 import { getActiveRoute } from '../routes/url-parser.js';
 import AuthModel from '../data/auth-model.js';
+import NotificationHelper from '../utils/notification-helper.js';
 import logoutIcon from '@/assets/icons/logout.svg?raw';
+import bellIcon from '@/assets/icons/bell.svg?raw';
+import bellOffIcon from '@/assets/icons/bell-off.svg?raw';
 
 class App {
   #content = null;
   #drawerButton = null;
   #navigationDrawer = null;
   #currentPage = null;
+  #isPushSubscribed = false;
+  #toastTimer = null;
 
   constructor({ navigationDrawer, drawerButton, content }) {
     this.#content = content;
@@ -108,16 +113,32 @@ class App {
         <li><a href="#/" class="${activeRoute === '/' ? 'active' : ''}">Beranda</a></li>
         <li><a href="#/about" class="${activeRoute === '/about' ? 'active' : ''}">About</a></li>
         <li>
+          <button
+            id="push-toggle-button"
+            class="nav-push-btn ${this.#isPushSubscribed ? 'is-subscribed' : ''}"
+            type="button"
+            aria-pressed="${String(this.#isPushSubscribed)}"
+            title="${this.#isPushSubscribed ? 'Nonaktifkan Push Notification' : 'Aktifkan Push Notification'}"
+          >
+            ${this.#isPushSubscribed ? bellIcon : bellOffIcon}
+            <span class="nav-push-label">${this.#isPushSubscribed ? 'Notifikasi Aktif' : 'Aktifkan Notifikasi'}</span>
+          </button>
+        </li>
+        <li>
           <button id="logout-button" class="nav-logout-btn" type="button" title="Logout${userName}" aria-label="Logout">
             ${logoutIcon}
           </button>
         </li>
       `;
 
+      this.#setupPushNotificationToggle();
+
       const logoutBtn = navList.querySelector('#logout-button');
       if (logoutBtn) {
         logoutBtn.addEventListener('click', () => {
           AuthModel.logout();
+          NotificationHelper.clearSyncState();
+          this.#isPushSubscribed = false;
           this.#updateNavigation();
           window.location.hash = '#/login';
         });
@@ -128,6 +149,98 @@ class App {
         <li><a href="#/register" class="${activeRoute === '/register' ? 'active' : ''}">Register</a></li>
       `;
     }
+  }
+
+  #renderPushButtonState(button, isSubscribed, isLoading = false) {
+    if (!button) return;
+
+    this.#isPushSubscribed = isSubscribed;
+    button.disabled = isLoading;
+    button.setAttribute('aria-pressed', String(isSubscribed));
+    button.classList.toggle('is-subscribed', isSubscribed);
+    button.classList.toggle('is-loading', isLoading);
+
+    if (isLoading) {
+      button.setAttribute('title', 'Memproses langganan notifikasi...');
+      button.innerHTML = `
+        <span class="btn-spinner" aria-hidden="true"></span>
+        <span class="nav-push-label">Memproses...</span>
+      `;
+      return;
+    }
+
+    button.setAttribute(
+      'title',
+      isSubscribed ? 'Nonaktifkan Push Notification' : 'Aktifkan Push Notification'
+    );
+    button.innerHTML = `
+      ${isSubscribed ? bellIcon : bellOffIcon}
+      <span class="nav-push-label">${isSubscribed ? 'Notifikasi Aktif' : 'Aktifkan Notifikasi'}</span>
+    `;
+  }
+
+  async #setupPushNotificationToggle() {
+    const pushBtn = document.querySelector('#push-toggle-button');
+    if (!pushBtn) return;
+
+    if (!NotificationHelper.isSupported()) {
+      pushBtn.disabled = true;
+      pushBtn.setAttribute('title', 'Browser tidak mendukung Push Notification');
+      pushBtn.innerHTML = `
+        ${bellOffIcon}
+        <span class="nav-push-label">Notifikasi Tidak Didukung</span>
+      `;
+      return;
+    }
+
+    const subscribed = await NotificationHelper.isSubscribed();
+    const currentBtn = document.querySelector('#push-toggle-button');
+    if (!currentBtn) return;
+    this.#renderPushButtonState(currentBtn, subscribed);
+
+    currentBtn.addEventListener('click', async () => {
+      const wasSubscribed = this.#isPushSubscribed;
+      this.#renderPushButtonState(currentBtn, wasSubscribed, true);
+
+      try {
+        if (wasSubscribed) {
+          await NotificationHelper.unsubscribe();
+          this.#renderPushButtonState(currentBtn, false, false);
+          this.#showToast('Push notification berhasil dinonaktifkan.', 'info');
+        } else {
+          await NotificationHelper.subscribe();
+          this.#renderPushButtonState(currentBtn, true, false);
+          this.#showToast('Berhasil berlangganan push notification!', 'success');
+        }
+      } catch (error) {
+        console.error('Gagal mengubah status push notification:', error);
+        const latestSubscribed = await NotificationHelper.isSubscribed();
+        this.#renderPushButtonState(currentBtn, latestSubscribed, false);
+        this.#showToast(
+          error.message || 'Gagal memperbarui status langganan notifikasi.',
+          'danger'
+        );
+      }
+    });
+  }
+
+  #showToast(message, variant = 'info') {
+    let toast = document.querySelector('#app-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'app-toast';
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
+      document.body.appendChild(toast);
+    }
+
+    toast.className = `app-toast app-toast-${variant} show`;
+    toast.textContent = message;
+
+    clearTimeout(this.#toastTimer);
+    this.#toastTimer = setTimeout(() => {
+      toast.classList.remove('show');
+    }, 3500);
   }
 
   async renderPage() {

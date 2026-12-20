@@ -1,100 +1,115 @@
 import CONFIG from '../config.js';
 
 const ENDPOINTS = {
-  DATA: `${CONFIG.BASE_URL}/stories`,
+  REGISTER: `${CONFIG.BASE_URL}/register`,
   LOGIN: `${CONFIG.BASE_URL}/login`,
+  STORIES: `${CONFIG.BASE_URL}/stories`,
+  STORY_DETAIL: (id) => `${CONFIG.BASE_URL}/stories/${encodeURIComponent(id)}`,
+  SUBSCRIBE: `${CONFIG.BASE_URL}/notifications/subscribe`,
+  UNSUBSCRIBE: `${CONFIG.BASE_URL}/notifications/subscribe`,
 };
 
-const STORAGE_USERS_KEY = 'MOCK_REGISTERED_USERS';
 const STORY_API_TOKEN_KEY = 'STORY_API_GUEST_TOKEN';
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const DEFAULT_STORY_TOKEN =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJ1c2VyLUtnaTNGcF90SFhFeDdWQ2kiLCJpYXQiOjE3OTUwNzMyMjV9.pwyfQi4ooNWchSwcCFf5SP7e0YEhxH4sAgNj0KCHzHg';
 
+async function parseJsonResponse(response) {
+  try {
+    return await response.json();
+  } catch {
+    throw new Error(`Server failed (HTTP ${response.status}).`);
+  }
+}
 
 export async function register({ name, email, password }) {
-  await new Promise((resolve) => setTimeout(resolve, 400));
-
-  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
   if (!name || !email || !password) {
     throw new Error('Semua data (nama, email, password) wajib diisi.');
   }
 
   if (!EMAIL_REGEX.test(email)) {
-    throw new Error('Format email tidak valid. Masukkan format email yang benar (contoh: nama@email.com).');
-  }
-
-  const storedUsers = JSON.parse(
-    localStorage.getItem(STORAGE_USERS_KEY) || '[]'
-  );
-
-  const isAlreadyRegistered = storedUsers.some(
-    (user) => user.email.toLowerCase() === email.toLowerCase()
-  );
-
-  if (isAlreadyRegistered) {
     throw new Error(
-      'Email ini sudah terdaftar. Silakan gunakan email lain atau langsung login.'
+      'Format email tidak valid. Masukkan format email yang benar (contoh: nama@email.com).'
     );
   }
 
-  storedUsers.push({
-    name: name.trim(),
-    email: email.trim(),
-    password,
-  });
+  if (password.length < 8) {
+    throw new Error('Password minimal 8 karakter.');
+  }
 
-  localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(storedUsers));
+  let response;
+  try {
+    response = await fetch(ENDPOINTS.REGISTER, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+      }),
+    });
+  } catch (netError) {
+    throw new Error(`Gagal menghubungi server API: ${netError.message || 'Koneksi terputus.'}`);
+  }
 
-  return {
-    error: false,
-    message: 'Registrasi berhasil! Data akun telah tersimpan di localStorage.',
-  };
+  const responseJson = await parseJsonResponse(response);
+
+  if (!response.ok || responseJson.error) {
+    throw new Error(responseJson.message || 'Registrasi gagal. Silakan coba kembali.');
+  }
+
+  return responseJson;
 }
 
 export async function login({ email, password }) {
-  await new Promise((resolve) => setTimeout(resolve, 400));
-
-  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
   if (!email || !password) {
     throw new Error('Email dan password wajib diisi.');
   }
 
   if (!EMAIL_REGEX.test(email)) {
-    throw new Error('Format email tidak valid. Masukkan format email yang benar (contoh: nama@email.com).');
-  }
-
-  const storedUsers = JSON.parse(
-    localStorage.getItem(STORAGE_USERS_KEY) || '[]'
-  );
-
-  const matchedUser = storedUsers.find(
-    (user) => user.email.toLowerCase() === email.trim().toLowerCase()
-  );
-
-  if (!matchedUser) {
     throw new Error(
-      'Akun belum terdaftar. Silakan lakukan registrasi terlebih dahulu.'
+      'Format email tidak valid. Masukkan format email yang benar (contoh: nama@email.com).'
     );
   }
 
-  if (matchedUser.password !== password) {
+  let response;
+  try {
+    response = await fetch(ENDPOINTS.LOGIN, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: email.trim(),
+        password,
+      }),
+    });
+  } catch (netError) {
+    throw new Error(`Gagal menghubungi server API: ${netError.message || 'Koneksi terputus.'}`);
+  }
+
+  const responseJson = await parseJsonResponse(response);
+
+  if (!response.ok || responseJson.error) {
     throw new Error(
-      'Password salah. Silakan periksa kembali password yang Anda daftarkan.'
+      responseJson.message || 'Login gagal. Periksa kembali email dan password Anda.'
     );
   }
 
-  const mockToken = `token_${Date.now()}_${Math.random().toString(36).substring(2)}`;
+  const loginResult = responseJson.loginResult || {};
+  const token = loginResult.token || responseJson.token;
+
+  if (!token) {
+    throw new Error('Token autentikasi tidak ditemukan pada respons server.');
+  }
 
   return {
     error: false,
-    message: 'Login berhasil!',
-    token: mockToken,
+    message: responseJson.message || 'Login berhasil!',
+    token,
     user: {
-      name: matchedUser.name,
-      email: matchedUser.email,
+      userId: loginResult.userId,
+      name: loginResult.name || email.trim(),
+      email: email.trim(),
     },
   };
 }
@@ -128,26 +143,65 @@ async function getStoryApiToken() {
   return DEFAULT_STORY_TOKEN;
 }
 
+export async function getAuthToken() {
+  const userToken = localStorage.getItem('AUTH_ACCESS_TOKEN');
+  if (userToken && userToken.startsWith('ey')) {
+    return userToken;
+  }
+  return getStoryApiToken();
+}
+
 export async function getData({ location = 1 } = {}) {
-  const token = await getStoryApiToken();
+  const token = await getAuthToken();
   const headers = {};
   if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+    headers.Authorization = `Bearer ${token}`;
   }
 
-  const url = new URL(ENDPOINTS.DATA);
+  const url = new URL(ENDPOINTS.STORIES);
   if (location !== undefined) {
     url.searchParams.set('location', String(location));
   }
 
   const response = await fetch(url.toString(), { headers });
-  const responseJson = await response.json();
+  const responseJson = await parseJsonResponse(response);
 
   if (!response.ok || responseJson.error) {
     throw new Error(responseJson.message || 'Gagal memuat data dari API.');
   }
 
   return responseJson.listStory || responseJson.data || [];
+}
+
+export async function getStoryDetail(id) {
+  if (!id) {
+    throw new Error('ID cerita tidak valid.');
+  }
+
+  const token = await getAuthToken();
+  const headers = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  let response;
+  try {
+    response = await fetch(ENDPOINTS.STORY_DETAIL(id), { headers });
+  } catch (netError) {
+    throw new Error(`Gagal menghubungi server API: ${netError.message || 'Koneksi terputus.'}`);
+  }
+
+  const responseJson = await parseJsonResponse(response);
+
+  if (!response.ok || responseJson.error) {
+    throw new Error(responseJson.message || 'Gagal memuat detail cerita.');
+  }
+
+  if (!responseJson.story) {
+    throw new Error('Data detail cerita tidak ditemukan.');
+  }
+
+  return responseJson.story;
 }
 
 export async function addStory({ description, photo, lat, lon }) {
@@ -170,17 +224,15 @@ export async function addStory({ description, photo, lat, lon }) {
     formData.append('lon', String(lon));
   }
 
-  const userToken = localStorage.getItem('AUTH_ACCESS_TOKEN');
-  let token = (userToken && userToken.startsWith('ey')) ? userToken : await getStoryApiToken();
-
+  const token = await getAuthToken();
   const headers = {};
   if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+    headers.Authorization = `Bearer ${token}`;
   }
 
   let response;
   try {
-    response = await fetch(ENDPOINTS.DATA, {
+    response = await fetch(ENDPOINTS.STORIES, {
       method: 'POST',
       headers,
       body: formData,
@@ -190,6 +242,9 @@ export async function addStory({ description, photo, lat, lon }) {
   }
 
   if (response.status === 401) {
+    console.warn(
+      'POST /stories failed 401'
+    );
     try {
       response = await fetch(`${CONFIG.BASE_URL}/stories/guest`, {
         method: 'POST',
@@ -200,12 +255,7 @@ export async function addStory({ description, photo, lat, lon }) {
     }
   }
 
-  let responseJson;
-  try {
-    responseJson = await response.json();
-  } catch {
-    throw new Error(`Server memberikan respons tidak valid (HTTP ${response.status}).`);
-  }
+  const responseJson = await parseJsonResponse(response);
 
   if (!response.ok || responseJson.error) {
     throw new Error(responseJson.message || 'Gagal menambahkan cerita baru ke server.');
@@ -214,3 +264,57 @@ export async function addStory({ description, photo, lat, lon }) {
   return responseJson;
 }
 
+export async function subscribePushNotification({ endpoint, keys: { p256dh, auth } }) {
+  const token = await getAuthToken();
+
+  let response;
+  try {
+    response = await fetch(ENDPOINTS.SUBSCRIBE, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        endpoint,
+        keys: { p256dh, auth },
+      }),
+    });
+  } catch (netError) {
+    throw new Error(`Gagal menghubungi server API: ${netError.message || 'Koneksi terputus.'}`);
+  }
+
+  const responseJson = await parseJsonResponse(response);
+
+  if (!response.ok || responseJson.error) {
+    throw new Error(responseJson.message || 'Gagal mendaftarkan langganan push notification.');
+  }
+
+  return responseJson;
+}
+
+export async function unsubscribePushNotification({ endpoint }) {
+  const token = await getAuthToken();
+
+  let response;
+  try {
+    response = await fetch(ENDPOINTS.UNSUBSCRIBE, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ endpoint }),
+    });
+  } catch (netError) {
+    throw new Error(`Gagal menghubungi server API: ${netError.message || 'Koneksi terputus.'}`);
+  }
+
+  const responseJson = await parseJsonResponse(response);
+
+  if (!response.ok || responseJson.error) {
+    throw new Error(responseJson.message || 'Gagal membatalkan langganan push notification.');
+  }
+
+  return responseJson;
+}
