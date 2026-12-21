@@ -44,7 +44,7 @@ const NotificationHelper = {
       return null;
     }
 
-    const registration = await navigator.serviceWorker.register('/sw.js');
+    const registration = await navigator.serviceWorker.register('./sw.js');
     await navigator.serviceWorker.ready;
     return registration;
   },

@@ -11,16 +11,19 @@
     MEDIA_IMAGE_CACHE,
   ];
 
+  const SCOPE_URL = new URL('./', self.location.href).href;
+  const INDEX_URL = new URL('./index.html', self.location.href).href;
+
   const PRECACHE_ASSETS = /*__PRECACHE_ASSETS__*/[
-    '/',
-    '/index.html',
-    '/app.webmanifest',
-    '/favicon.png',
-    '/images/logo.png',
-    '/images/icon-192x192.png',
-    '/images/icon-512x512.png',
-    '/images/icon-maskable-192x192.png',
-    '/images/icon-maskable-512x512.png',
+    './',
+    './index.html',
+    './app.webmanifest',
+    './favicon.png',
+    './images/logo.png',
+    './images/icon-192x192.png',
+    './images/icon-512x512.png',
+    './images/icon-maskable-192x192.png',
+    './images/icon-maskable-512x512.png',
   ];
 
   const STORY_API_ORIGIN = 'https://story-api.dicoding.dev';
@@ -41,9 +44,10 @@
         await Promise.allSettled(
           PRECACHE_ASSETS.map(async (assetUrl) => {
             try {
-              const response = await fetch(assetUrl, { cache: 'reload' });
+              const resolvedUrl = new URL(assetUrl, self.location.href).href;
+              const response = await fetch(resolvedUrl, { cache: 'reload' });
               if (response.ok) {
-                await cache.put(assetUrl, response);
+                await cache.put(resolvedUrl, response);
               }
             } catch (error) {
               console.warn('[SW] Gagal precache asset:', assetUrl, error);
@@ -76,14 +80,14 @@
     try {
       const networkResponse = await fetch(request);
       if (networkResponse && networkResponse.ok) {
-        cache.put('/index.html', networkResponse.clone());
+        cache.put(INDEX_URL, networkResponse.clone());
       }
       return networkResponse;
     } catch {
       const cachedIndex =
-        (await cache.match('/index.html')) ||
-        (await cache.match('/')) ||
-        (await caches.match('/index.html'));
+        (await cache.match(INDEX_URL)) ||
+        (await cache.match(SCOPE_URL)) ||
+        (await caches.match(INDEX_URL));
 
       if (cachedIndex) {
         return cachedIndex;
@@ -292,8 +296,12 @@
       rawOptions.body ||
       payload.body ||
       'Anda telah membuat story baru.';
-    const icon = rawOptions.icon || payload.icon || '/images/icon-192x192.png';
-    const badge = rawOptions.badge || '/favicon.png';
+    const icon =
+      rawOptions.icon ||
+      payload.icon ||
+      new URL('./images/icon-192x192.png', self.location.href).href;
+    const badge =
+      rawOptions.badge || new URL('./favicon.png', self.location.href).href;
 
     const actions =
       Array.isArray(rawOptions.actions) && rawOptions.actions.length > 0
@@ -344,14 +352,14 @@
     const notificationData = event.notification.data || {};
     const storyId = notificationData.id;
     const targetHash = notificationData.hash || (storyId ? `#/stories/${storyId}` : '#/');
-    const targetUrl = new URL(`/${targetHash}`, self.location.origin).href;
+    const targetUrl = new URL(`./${targetHash}`, self.location.href).href;
 
     event.waitUntil(
       self.clients
         .matchAll({ type: 'window', includeUncontrolled: true })
         .then(async (clientList) => {
           for (const client of clientList) {
-            if (client.url.startsWith(self.location.origin)) {
+            if (client.url.startsWith(SCOPE_URL)) {
               if ('focus' in client) {
                 await client.focus();
               }

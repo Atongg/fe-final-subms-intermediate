@@ -15,22 +15,21 @@ function collectDistFiles(dir, baseDir = dir) {
       if (relative === '/sw.js' || relative.startsWith('/screenshots/')) {
         continue;
       }
-      files.push(relative);
+      files.push(`.${relative}`);
     }
   }
   return files;
 }
 
-function injectSwPrecachePlugin() {
+function injectSwPrecachePlugin(outDir) {
   return {
     name: 'inject-sw-precache',
     closeBundle() {
-      const distDir = resolve(__dirname, 'dist');
-      const swPath = resolve(distDir, 'sw.js');
+      const swPath = resolve(outDir, 'sw.js');
       if (!existsSync(swPath)) return;
 
-      const builtFiles = collectDistFiles(distDir);
-      const precacheList = Array.from(new Set(['/', '/index.html', ...builtFiles]));
+      const builtFiles = collectDistFiles(outDir);
+      const precacheList = Array.from(new Set(['./', './index.html', ...builtFiles]));
 
       const swContent = readFileSync(swPath, 'utf-8');
       const updatedSw = swContent.replace(
@@ -42,15 +41,18 @@ function injectSwPrecachePlugin() {
   };
 }
 
+const outDir = resolve(__dirname, 'docs');
+
 // https://vitejs.dev/config/
 export default defineConfig({
+  base: './',
   root: resolve(__dirname, 'src'),
   publicDir: resolve(__dirname, 'src', 'public'),
   build: {
-    outDir: resolve(__dirname, 'dist'),
+    outDir,
     emptyOutDir: true,
   },
-  plugins: [injectSwPrecachePlugin()],
+  plugins: [injectSwPrecachePlugin(outDir)],
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
