@@ -1,3 +1,5 @@
+import OfflineStoryModel from '../../data/offline-story-model.js';
+
 class AddStoryPresenter {
   #view;
   #model;
@@ -65,12 +67,25 @@ class AddStoryPresenter {
 
     this.#view.showLoading();
 
+    const normalizedLat = lat !== null && lat !== undefined && lat !== '' ? Number(lat) : undefined;
+    const normalizedLon = lon !== null && lon !== undefined && lon !== '' ? Number(lon) : undefined;
+
+    if (!navigator.onLine) {
+      await this.#saveAsOfflineStory({
+        description: description.trim(),
+        photo,
+        lat: normalizedLat,
+        lon: normalizedLon,
+      });
+      return;
+    }
+
     try {
       const response = await this.#model.addStory({
         description: description.trim(),
         photo,
-        lat: (lat !== null && lat !== undefined && lat !== '') ? Number(lat) : undefined,
-        lon: (lon !== null && lon !== undefined && lon !== '') ? Number(lon) : undefined,
+        lat: normalizedLat,
+        lon: normalizedLon,
       });
 
       this.#view.showSuccess(
@@ -83,9 +98,47 @@ class AddStoryPresenter {
         this.#view.navigateTo('#/');
       }, 1200);
     } catch (error) {
+      if (error.isNetworkError || !navigator.onLine) {
+        await this.#saveAsOfflineStory({
+          description: description.trim(),
+          photo,
+          lat: normalizedLat,
+          lon: normalizedLon,
+        });
+        return;
+      }
+
       console.error('Error saat menambahkan cerita baru:', error);
       this.#view.showError(
         error.message || 'Gagal mengirimkan cerita baru ke API. Silakan coba kembali.'
+      );
+    } finally {
+      this.#view.hideLoading();
+    }
+  }
+
+  async #saveAsOfflineStory({ description, photo, lat, lon }) {
+    try {
+      await OfflineStoryModel.addPendingStory({
+        description,
+        photo,
+        lat,
+        lon,
+      });
+
+      this.#view.showSuccess(
+        'Anda sedang offline'
+      );
+
+      this.#view.stopCamera();
+
+      setTimeout(() => {
+        this.#view.navigateTo('#/saved');
+      }, 1400);
+    } catch (offlineSaveError) {
+      console.error('Gagal menyimpan cerita ke IndexedDB:', offlineSaveError);
+      this.#view.showError(
+        offlineSaveError.message || 'Gagal menyimpan cerita ke penyimpanan offline.'
       );
     } finally {
       this.#view.hideLoading();

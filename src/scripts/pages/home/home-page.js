@@ -1,6 +1,7 @@
 import leaflet from 'leaflet';
 import HomePresenter from './home-presenter.js';
 import HomeModel from '../../data/home-model.js';
+import SavedStoryModel from '../../data/saved-story-model.js';
 import markerPinIcon from '@/assets/icons/marker-pin.svg?raw';
 import markerPinActiveIcon from '@/assets/icons/marker-pin-active.svg?raw';
 import compassIcon from '@/assets/icons/compass.svg?raw';
@@ -8,6 +9,7 @@ import searchIcon from '@/assets/icons/search.svg?raw';
 import navigationIcon from '@/assets/icons/navigation.svg?raw';
 import chevronDownIcon from '@/assets/icons/chevron-down.svg?raw';
 import plusIcon from '@/assets/icons/plus.svg?raw';
+import bookmarkIcon from '@/assets/icons/bookmark.svg?raw';
 
 function escapeHtml(str) {
   if (!str) return '';
@@ -58,6 +60,11 @@ export default class HomePage {
   #markerMap = new Map();
   #activeMarkerId = null;
   #onMarkerClickCallback = null;
+  #onStoriesSynced = () => {
+    if (this.#presenter) {
+      this.#presenter.reloadStories();
+    }
+  };
 
   async render() {
     return `
@@ -160,12 +167,15 @@ export default class HomePage {
     this.#presenter = new HomePresenter({
       view: this,
       model: HomeModel,
+      savedModel: SavedStoryModel,
     });
 
+    window.addEventListener('stories-synced', this.#onStoriesSynced);
     await this.#presenter.init();
   }
 
   destroy() {
+    window.removeEventListener('stories-synced', this.#onStoriesSynced);
     this.destroyMap();
   }
 
@@ -402,7 +412,7 @@ export default class HomePage {
     }
   }
 
-  renderStories(stories) {
+  renderStories(stories, savedIds = new Set()) {
     const grid = document.querySelector('#stories-grid');
     const emptyState = document.querySelector('#home-empty');
     if (!grid) return;
@@ -425,6 +435,7 @@ export default class HomePage {
 
         const lat = hasLocation ? Number(story.lat) : null;
         const lon = hasLocation ? Number(story.lon) : null;
+        const isSaved = savedIds.has(story.id);
 
         return `
           <article 
@@ -465,6 +476,16 @@ export default class HomePage {
                       <code class="coord-value">${lat.toFixed(4)}, ${lon.toFixed(4)}</code>
                     </div>
                     <div class="card-footer-actions">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-save-story ${isSaved ? 'is-saved' : 'btn-outline'}"
+                        data-story-id="${escapeHtml(story.id)}"
+                        aria-pressed="${String(isSaved)}"
+                        aria-label="${isSaved ? 'Hapus' : 'Simpan'} cerita ${escapeHtml(story.name)} ${isSaved ? 'dari' : 'ke'} tersimpan"
+                      >
+                        ${bookmarkIcon}
+                        <span>${isSaved ? 'Tersimpan' : 'Simpan'}</span>
+                      </button>
                       <a
                         href="#/stories/${escapeHtml(story.id)}"
                         class="btn btn-sm btn-outline"
@@ -487,13 +508,25 @@ export default class HomePage {
                     <div class="no-coords-notice">
                       <span>Lokasi tidak disertakan pada cerita ini</span>
                     </div>
-                    <a
-                      href="#/stories/${escapeHtml(story.id)}"
-                      class="btn btn-sm btn-outline"
-                      aria-label="Lihat detail cerita ${escapeHtml(story.name)}"
-                    >
-                      Detail
-                    </a>
+                    <div class="card-footer-actions">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-save-story ${isSaved ? 'is-saved' : 'btn-outline'}"
+                        data-story-id="${escapeHtml(story.id)}"
+                        aria-pressed="${String(isSaved)}"
+                        aria-label="${isSaved ? 'Hapus' : 'Simpan'} cerita ${escapeHtml(story.name)} ${isSaved ? 'dari' : 'ke'} tersimpan"
+                      >
+                        ${bookmarkIcon}
+                        <span>${isSaved ? 'Tersimpan' : 'Simpan'}</span>
+                      </button>
+                      <a
+                        href="#/stories/${escapeHtml(story.id)}"
+                        class="btn btn-sm btn-outline"
+                        aria-label="Lihat detail cerita ${escapeHtml(story.name)}"
+                      >
+                        Detail
+                      </a>
+                    </div>
                   `
           }
               </div>
@@ -555,11 +588,42 @@ export default class HomePage {
     }
   }
 
+  updateSaveButtonState(storyId, isSaved) {
+    const button = document.querySelector(`.btn-save-story[data-story-id="${storyId}"]`);
+    if (!button) return;
+
+    button.setAttribute('aria-pressed', String(isSaved));
+    button.classList.toggle('is-saved', isSaved);
+    button.classList.toggle('btn-outline', !isSaved);
+    const label = button.querySelector('span');
+    if (label) {
+      label.textContent = isSaved ? 'Tersimpan' : 'Simpan';
+    }
+  }
+
+  bindToggleSaveStory(callback) {
+    const grid = document.querySelector('#stories-grid');
+    if (!grid) return;
+
+    grid.addEventListener('click', (event) => {
+      const saveBtn = event.target.closest('.btn-save-story');
+      if (saveBtn) {
+        event.stopPropagation();
+        const storyId = saveBtn.getAttribute('data-story-id');
+        if (storyId) callback(storyId);
+      }
+    });
+  }
+
   bindFocusStoryOnMap(callback) {
     const grid = document.querySelector('#stories-grid');
     if (!grid) return;
 
     grid.addEventListener('click', (event) => {
+      if (event.target.closest('.btn-save-story, a')) {
+        return;
+      }
+
       const button = event.target.closest('.btn-focus-map');
       if (button) {
         event.stopPropagation();
@@ -577,7 +641,7 @@ export default class HomePage {
 
     grid.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
-        if (event.target.closest('.btn-focus-map')) {
+        if (event.target.closest('.btn-focus-map, .btn-save-story, a')) {
           return;
         }
 

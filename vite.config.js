@@ -34,7 +34,7 @@ function injectSwPrecachePlugin() {
 
       const swContent = readFileSync(swPath, 'utf-8');
       const updatedSw = swContent.replace(
-        /const PRECACHE_ASSETS = \/\*__PRECACHE_ASSETS__\*\/ \[[\s\S]*?\];/,
+        /const PRECACHE_ASSETS\s*=\s*\/\*__PRECACHE_ASSETS__\*\/\s*\[[\s\S]*?\];/,
         `const PRECACHE_ASSETS = ${JSON.stringify(precacheList, null, 2)};`
       );
       writeFileSync(swPath, updatedSw, 'utf-8');

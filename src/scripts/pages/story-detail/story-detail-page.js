@@ -1,8 +1,10 @@
 import leaflet from 'leaflet';
 import StoryDetailPresenter from './story-detail-presenter.js';
 import StoryModel from '../../data/story-model.js';
+import SavedStoryModel from '../../data/saved-story-model.js';
 import { parseActivePathname } from '../../routes/url-parser.js';
 import markerPinActiveIcon from '@/assets/icons/marker-pin-active.svg?raw';
+import bookmarkIcon from '@/assets/icons/bookmark.svg?raw';
 
 function escapeHtml(str) {
   if (!str) return '';
@@ -83,6 +85,7 @@ export default class StoryDetailPage {
     this.#presenter = new StoryDetailPresenter({
       view: this,
       model: StoryModel,
+      savedModel: SavedStoryModel,
       storyId: id,
     });
 
@@ -122,7 +125,7 @@ export default class StoryDetailPage {
     }
   }
 
-  renderStoryDetail(story) {
+  renderStoryDetail(story, isSaved = false) {
     const container = document.querySelector('#story-detail-content');
     if (!container) return;
 
@@ -153,9 +156,20 @@ export default class StoryDetailPage {
               📅 ${escapeHtml(formatDate(story.createdAt))}
             </time>
           </div>
-          <span class="card-badge ${hasLocation ? 'badge-location' : 'badge-muted'}">
-            ${hasLocation ? `📍 ${lat.toFixed(4)}, ${lon.toFixed(4)}` : 'Tanpa Lokasi'}
-          </span>
+          <div class="story-detail-actions">
+            <span class="card-badge ${hasLocation ? 'badge-location' : 'badge-muted'}">
+              ${hasLocation ? `📍 ${lat.toFixed(4)}, ${lon.toFixed(4)}` : 'Tanpa Lokasi'}
+            </span>
+            <button
+              type="button"
+              id="btn-detail-save-story"
+              class="btn btn-sm btn-save-story ${isSaved ? 'is-saved' : 'btn-outline'}"
+              aria-pressed="${String(isSaved)}"
+            >
+              ${bookmarkIcon}
+              <span>${isSaved ? 'Tersimpan di IndexedDB' : 'Simpan Cerita'}</span>
+            </button>
+          </div>
         </div>
 
         <div class="story-detail-description-block">
@@ -180,6 +194,25 @@ export default class StoryDetailPage {
 
     if (hasLocation) {
       this.#initDetailMap(lat, lon, story.name || 'Cerita');
+    }
+  }
+
+  bindToggleSave(callback) {
+    const btn = document.querySelector('#btn-detail-save-story');
+    if (btn) {
+      btn.addEventListener('click', () => callback());
+    }
+  }
+
+  updateSaveButtonState(isSaved) {
+    const btn = document.querySelector('#btn-detail-save-story');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', String(isSaved));
+    btn.classList.toggle('is-saved', isSaved);
+    btn.classList.toggle('btn-outline', !isSaved);
+    const label = btn.querySelector('span');
+    if (label) {
+      label.textContent = isSaved ? 'Tersimpan di IndexedDB' : 'Simpan Cerita';
     }
   }
 

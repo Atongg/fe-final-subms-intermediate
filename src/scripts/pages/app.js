@@ -2,6 +2,7 @@ import routes from '../routes/routes.js';
 import { getActiveRoute } from '../routes/url-parser.js';
 import AuthModel from '../data/auth-model.js';
 import NotificationHelper from '../utils/notification-helper.js';
+import SyncManager from '../utils/sync-manager.js';
 import logoutIcon from '@/assets/icons/logout.svg?raw';
 import bellIcon from '@/assets/icons/bell.svg?raw';
 import bellOffIcon from '@/assets/icons/bell-off.svg?raw';
@@ -24,6 +25,7 @@ class App {
     this.#setupDrawer();
     this.#setupPwaInstallPrompt();
     this.#setupNetworkStatusIndicator();
+    this.#runAutoSync();
   }
 
   #setupDrawer() {
@@ -109,30 +111,14 @@ class App {
       brandLink.setAttribute('href', isAuthenticated ? '#/' : '#/login');
     }
 
-    const installItemHtml = this.#deferredInstallPrompt
-      ? `
-        <li>
-          <button
-            id="install-app-button"
-            class="nav-install-btn"
-            type="button"
-            title="Install aplikasi ke perangkat Anda"
-          >
-            ${downloadIcon}
-            <span>Install App</span>
-          </button>
-        </li>
-      `
-      : '';
-
     if (isAuthenticated) {
       const user = AuthModel.getUser();
       const userName = user?.name ? ` (${user.name})` : '';
 
       navList.innerHTML = `
         <li><a href="#/" class="${activeRoute === '/' ? 'active' : ''}">Beranda</a></li>
+        <li><a href="#/saved" class="${activeRoute === '/saved' ? 'active' : ''}">Tersimpan</a></li>
         <li><a href="#/about" class="${activeRoute === '/about' ? 'active' : ''}">About</a></li>
-        ${installItemHtml}
         <li>
           <button
             id="push-toggle-button"
@@ -153,7 +139,6 @@ class App {
       `;
 
       this.#setupPushNotificationToggle();
-      this.#bindInstallButton();
 
       const logoutBtn = navList.querySelector('#logout-button');
       if (logoutBtn) {
@@ -169,9 +154,7 @@ class App {
       navList.innerHTML = `
         <li><a href="#/login" class="${activeRoute === '/login' ? 'active' : ''}">Login</a></li>
         <li><a href="#/register" class="${activeRoute === '/register' ? 'active' : ''}">Register</a></li>
-        ${installItemHtml}
       `;
-      this.#bindInstallButton();
     }
   }
 
@@ -179,37 +162,56 @@ class App {
     window.addEventListener('beforeinstallprompt', (event) => {
       event.preventDefault();
       this.#deferredInstallPrompt = event;
-      this.#updateNavigation();
+      this.#renderFloatingInstallButton();
     });
 
     window.addEventListener('appinstalled', () => {
       this.#deferredInstallPrompt = null;
-      this.#updateNavigation();
+      this.#renderFloatingInstallButton();
       this.#showToast('Submission App berhasil diinstal ke perangkat Anda!', 'success');
     });
   }
 
-  #bindInstallButton() {
-    const installBtn = document.querySelector('#install-app-button');
-    if (!installBtn || !this.#deferredInstallPrompt) return;
+  #renderFloatingInstallButton() {
+    let installBtn = document.querySelector('#install-app-button');
 
-    installBtn.addEventListener('click', async () => {
-      if (!this.#deferredInstallPrompt) return;
-      installBtn.disabled = true;
-
-      try {
-        await this.#deferredInstallPrompt.prompt();
-        const { outcome } = await this.#deferredInstallPrompt.userChoice;
-        if (outcome === 'accepted') {
-          this.#showToast('Menginstal aplikasi...', 'info');
-        }
-      } catch (error) {
-        console.warn('Gagal menampilkan dialog instalasi PWA:', error);
-      } finally {
-        this.#deferredInstallPrompt = null;
-        this.#updateNavigation();
+    if (!this.#deferredInstallPrompt) {
+      if (installBtn) {
+        installBtn.remove();
       }
-    });
+      return;
+    }
+
+    if (!installBtn) {
+      installBtn = document.createElement('button');
+      installBtn.id = 'install-app-button';
+      installBtn.className = 'floating-install-btn';
+      installBtn.type = 'button';
+      installBtn.setAttribute('aria-label', 'Install App');
+      installBtn.innerHTML = `
+        ${downloadIcon}
+        <span class="floating-install-label" aria-hidden="true">Install App</span>
+      `;
+      document.body.appendChild(installBtn);
+
+      installBtn.addEventListener('click', async () => {
+        if (!this.#deferredInstallPrompt) return;
+        installBtn.disabled = true;
+
+        try {
+          await this.#deferredInstallPrompt.prompt();
+          const { outcome } = await this.#deferredInstallPrompt.userChoice;
+          if (outcome === 'accepted') {
+            this.#showToast('Menginstal aplikasi...', 'info');
+          }
+        } catch (error) {
+          console.warn('Gagal menampilkan dialog instalasi PWA:', error);
+        } finally {
+          this.#deferredInstallPrompt = null;
+          this.#renderFloatingInstallButton();
+        }
+      });
+    }
   }
 
   #setupNetworkStatusIndicator() {
@@ -245,7 +247,29 @@ class App {
     window.addEventListener('online', () => {
       updateBanner();
       this.#showToast('Koneksi internet kembali terhubung.', 'success');
+      this.#runAutoSync();
     });
+  }
+
+  async #runAutoSync() {
+    if (!navigator.onLine || !AuthModel.isAuthenticated()) return;
+
+    try {
+      const result = await SyncManager.syncPendingStories();
+      if (result.synced > 0) {
+        this.#showToast(
+          `${result.synced} cerita synced`,
+          'success'
+        );
+      } else if (result.failed > 0) {
+        this.#showToast(
+          `${result.failed} cerita synced gagal. Cek menu Tersimpan.`,
+          'danger'
+        );
+      }
+    } catch (error) {
+      console.warn('Auto-sync cerita offline gagal:', error);
+    }
   }
 
   #renderPushButtonState(button, isSubscribed, isLoading = false) {

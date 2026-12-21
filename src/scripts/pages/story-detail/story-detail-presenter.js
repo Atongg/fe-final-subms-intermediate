@@ -1,11 +1,15 @@
 class StoryDetailPresenter {
   #view;
   #model;
+  #savedModel;
   #storyId;
+  #story = null;
+  #isSaved = false;
 
-  constructor({ view, model, storyId }) {
+  constructor({ view, model, savedModel, storyId }) {
     this.#view = view;
     this.#model = model;
+    this.#savedModel = savedModel;
     this.#storyId = storyId;
   }
 
@@ -18,8 +22,29 @@ class StoryDetailPresenter {
     this.#view.showLoading();
 
     try {
-      const story = await this.#model.getStoryDetail(this.#storyId);
-      this.#view.renderStoryDetail(story);
+      let story;
+      try {
+        story = await this.#model.getStoryDetail(this.#storyId);
+      } catch (apiError) {
+        if (this.#savedModel) {
+          const cachedSaved = await this.#savedModel.getSavedById(this.#storyId);
+          if (cachedSaved) {
+            story = cachedSaved;
+          } else {
+            throw apiError;
+          }
+        } else {
+          throw apiError;
+        }
+      }
+
+      this.#story = story;
+      this.#isSaved = this.#savedModel ? await this.#savedModel.isSaved(this.#storyId) : false;
+
+      this.#view.renderStoryDetail(story, this.#isSaved);
+      this.#view.bindToggleSave(async () => {
+        await this.handleToggleSave();
+      });
     } catch (error) {
       console.error('Gagal memuat detail cerita:', error);
       this.#view.showError(
@@ -28,6 +53,20 @@ class StoryDetailPresenter {
     } finally {
       this.#view.hideLoading();
     }
+  }
+
+  async handleToggleSave() {
+    if (!this.#story || !this.#savedModel) return;
+
+    if (this.#isSaved) {
+      await this.#savedModel.deleteStory(this.#story.id);
+      this.#isSaved = false;
+    } else {
+      await this.#savedModel.saveStory(this.#story);
+      this.#isSaved = true;
+    }
+
+    this.#view.updateSaveButtonState(this.#isSaved);
   }
 }
 

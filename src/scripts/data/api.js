@@ -238,7 +238,11 @@ export async function addStory({ description, photo, lat, lon }) {
       body: formData,
     });
   } catch (netError) {
-    throw new Error(`Gagal menghubungi server API: ${netError.message || 'Koneksi terputus.'}`);
+    const offlineError = new Error(
+      `Gagal menghubungi server API: ${netError.message || 'Koneksi terputus.'}`
+    );
+    offlineError.isNetworkError = true;
+    throw offlineError;
   }
 
   if (response.status === 401) {

@@ -1,138 +1,182 @@
 class HomePresenter {
   #view;
   #model;
+  #savedModel;
   #allStories = [];
+  #savedIds = new Set();
   #searchQuery = '';
   #locationFilter = 'all';
   #activeStoryId = null;
 
-  constructor({ view, model }) {
-    this.#view = view;
-    this.#model = model;
-  }
+    constructor({ view, model, savedModel }) {
+      this.#view = view;
+      this.#model = model;
+      this.#savedModel = savedModel;
+    }
 
   async init() {
-    this.#view.showLoading();
+      this.#view.showLoading();
 
-    try {
-      const stories = await this.#model.getItems({ location: 1 });
-      this.#allStories = Array.isArray(stories) ? stories : [];
+      try {
+        const [stories, savedIds] = await Promise.all([
+          this.#model.getItems({ location: 1 }),
+          this.#savedModel ? this.#savedModel.getSavedIds() : Promise.resolve(new Set()),
+        ]);
+        this.#allStories = Array.isArray(stories) ? stories : [];
+        this.#savedIds = savedIds;
 
-      if (this.#allStories.length === 0) {
-        this.#view.showEmptyState();
-        return;
+        if (this.#allStories.length === 0) {
+          this.#view.showEmptyState();
+          this.#updateStats(0, 0);
+          this.#bindEvents();
+          return;
+        }
+
+        this.#view.renderStories(this.#allStories, this.#savedIds);
+
+        const storiesWithLocation = this.#allStories.filter(
+          (story) => story.lat != null && story.lon != null
+        );
+
+        this.#view.initMap(storiesWithLocation, (storyId) => {
+          this.handleMarkerSelected(storyId);
+        });
+
+        this.#updateStats();
+
+        this.#bindEvents();
+      } catch (error) {
+        console.error('Error saat inisialisasi halaman beranda:', error);
+        this.#view.showError(
+          error.message || 'Gagal memuat data dari server. Silakan coba kembali.'
+        );
+      } finally {
+        this.#view.hideLoading();
       }
+    }
 
-      this.#view.renderStories(this.#allStories);
+  async reloadStories() {
+      try {
+        const [stories, savedIds] = await Promise.all([
+          this.#model.getItems({ location: 1 }),
+          this.#savedModel ? this.#savedModel.getSavedIds() : Promise.resolve(new Set()),
+        ]);
+        this.#allStories = Array.isArray(stories) ? stories : [];
+        this.#savedIds = savedIds;
+        this.#applyFilter();
+      } catch (error) {
+        console.warn('Gagal menyegarkan daftar cerita:', error);
+      }
+    }
 
-      const storiesWithLocation = this.#allStories.filter(
-        (story) => story.lat != null && story.lon != null
-      );
+    #bindEvents() {
+      this.#view.bindSearch((query) => {
+        this.#searchQuery = (query || '').trim().toLowerCase();
+        this.#applyFilter();
+      });
 
-      this.#view.initMap(storiesWithLocation, (storyId) => {
+      this.#view.bindFilterLocation((filterType) => {
+        this.#locationFilter = filterType;
+        this.#applyFilter();
+      });
+
+      this.#view.bindFocusStoryOnMap((storyId) => {
+        this.handleCardFocusOnMap(storyId);
+      });
+
+      this.#view.bindFocusStoryInList((storyId) => {
         this.handleMarkerSelected(storyId);
       });
 
-      this.#updateStats();
+      this.#view.bindResetMap(() => {
+        this.#view.resetMapView();
+      });
 
-      this.#bindEvents();
-    } catch (error) {
-      console.error('Error saat inisialisasi halaman beranda:', error);
-      this.#view.showError(
-        error.message || 'Gagal memuat data dari server. Silakan coba kembali.'
-      );
-    } finally {
-      this.#view.hideLoading();
+      this.#view.bindResetFilters(() => {
+        this.#searchQuery = '';
+        this.#locationFilter = 'all';
+        this.#view.resetFilterControls();
+        this.#applyFilter();
+      });
+
+      if (typeof this.#view.bindToggleSaveStory === 'function' && this.#savedModel) {
+        this.#view.bindToggleSaveStory(async (storyId) => {
+          await this.handleToggleSave(storyId);
+        });
+      }
     }
-  }
 
-  #bindEvents() {
-    this.#view.bindSearch((query) => {
-      this.#searchQuery = (query || '').trim().toLowerCase();
-      this.#applyFilter();
-    });
+  async handleToggleSave(storyId) {
+      const story = this.#allStories.find((item) => item.id === storyId);
+      if (!story || !this.#savedModel) return;
 
-    this.#view.bindFilterLocation((filterType) => {
-      this.#locationFilter = filterType;
-      this.#applyFilter();
-    });
+      if (this.#savedIds.has(storyId)) {
+        await this.#savedModel.deleteStory(storyId);
+        this.#savedIds.delete(storyId);
+        this.#view.updateSaveButtonState(storyId, false);
+      } else {
+        await this.#savedModel.saveStory(story);
+        this.#savedIds.add(storyId);
+        this.#view.updateSaveButtonState(storyId, true);
+      }
+    }
 
-    this.#view.bindFocusStoryOnMap((storyId) => {
-      this.handleCardFocusOnMap(storyId);
-    });
+    #applyFilter() {
+      let filtered = this.#allStories;
 
-    this.#view.bindFocusStoryInList((storyId) => {
-      this.handleMarkerSelected(storyId);
-    });
+      if (this.#searchQuery) {
+        filtered = filtered.filter((story) => {
+          const name = (story.name || '').toLowerCase();
+          const desc = (story.description || '').toLowerCase();
+          return name.includes(this.#searchQuery) || desc.includes(this.#searchQuery);
+        });
+      }
 
-    this.#view.bindResetMap(() => {
-      this.#view.resetMapView();
-    });
+      if (this.#locationFilter === 'with-location') {
+        filtered = filtered.filter((story) => story.lat != null && story.lon != null);
+      } else if (this.#locationFilter === 'without-location') {
+        filtered = filtered.filter((story) => story.lat == null || story.lon == null);
+      }
 
-    this.#view.bindResetFilters(() => {
-      this.#searchQuery = '';
-      this.#locationFilter = 'all';
-      this.#view.resetFilterControls();
-      this.#applyFilter();
-    });
-  }
+      this.#view.renderStories(filtered, this.#savedIds);
 
-  #applyFilter() {
-    let filtered = this.#allStories;
+      const filteredMapped = filtered.filter((story) => story.lat != null && story.lon != null);
+      this.#view.updateMarkers(filteredMapped);
 
-    if (this.#searchQuery) {
-      filtered = filtered.filter((story) => {
-        const name = (story.name || '').toLowerCase();
-        const desc = (story.description || '').toLowerCase();
-        return name.includes(this.#searchQuery) || desc.includes(this.#searchQuery);
+      this.#updateStats(filtered.length, filteredMapped.length);
+
+      if (this.#activeStoryId) {
+        const stillVisible = filtered.some((s) => s.id === this.#activeStoryId);
+        if (stillVisible) {
+          this.#view.highlightCard(this.#activeStoryId);
+          this.#view.setActiveMarker(this.#activeStoryId);
+        } else {
+          this.#activeStoryId = null;
+        }
+      }
+    }
+
+    #updateStats(filteredCount = null, filteredMappedCount = null) {
+      const total = this.#allStories.length;
+      const mapped = this.#allStories.filter((s) => s.lat != null && s.lon != null).length;
+
+      this.#view.updateCounts({
+        filteredTotal: filteredCount !== null ? filteredCount : total,
+        filteredMapped: filteredMappedCount !== null ? filteredMappedCount : mapped,
       });
     }
 
-    if (this.#locationFilter === 'with-location') {
-      filtered = filtered.filter((story) => story.lat != null && story.lon != null);
-    } else if (this.#locationFilter === 'without-location') {
-      filtered = filtered.filter((story) => story.lat == null || story.lon == null);
+    handleCardFocusOnMap(storyId) {
+      this.#activeStoryId = storyId;
+      this.#view.highlightCard(storyId);
+      this.#view.focusStoryOnMap(storyId);
     }
 
-    this.#view.renderStories(filtered);
-
-    const filteredMapped = filtered.filter((story) => story.lat != null && story.lon != null);
-    this.#view.updateMarkers(filteredMapped);
-
-    this.#updateStats(filtered.length, filteredMapped.length);
-
-    if (this.#activeStoryId) {
-      const stillVisible = filtered.some((s) => s.id === this.#activeStoryId);
-      if (stillVisible) {
-        this.#view.highlightCard(this.#activeStoryId);
-        this.#view.setActiveMarker(this.#activeStoryId);
-      } else {
-        this.#activeStoryId = null;
-      }
+    handleMarkerSelected(storyId) {
+      this.#activeStoryId = storyId;
+      this.#view.setActiveMarker(storyId);
+      this.#view.highlightCard(storyId);
     }
   }
-
-  #updateStats(filteredCount = null, filteredMappedCount = null) {
-    const total = this.#allStories.length;
-    const mapped = this.#allStories.filter((s) => s.lat != null && s.lon != null).length;
-
-    this.#view.updateCounts({
-      filteredTotal: filteredCount !== null ? filteredCount : total,
-      filteredMapped: filteredMappedCount !== null ? filteredMappedCount : mapped,
-    });
-  }
-
-  handleCardFocusOnMap(storyId) {
-    this.#activeStoryId = storyId;
-    this.#view.highlightCard(storyId);
-    this.#view.focusStoryOnMap(storyId);
-  }
-
-  handleMarkerSelected(storyId) {
-    this.#activeStoryId = storyId;
-    this.#view.setActiveMarker(storyId);
-    this.#view.highlightCard(storyId);
-  }
-}
 
 export default HomePresenter;
