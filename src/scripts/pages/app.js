@@ -5,6 +5,7 @@ import NotificationHelper from '../utils/notification-helper.js';
 import logoutIcon from '@/assets/icons/logout.svg?raw';
 import bellIcon from '@/assets/icons/bell.svg?raw';
 import bellOffIcon from '@/assets/icons/bell-off.svg?raw';
+import downloadIcon from '@/assets/icons/download.svg?raw';
 
 class App {
   #content = null;
@@ -13,6 +14,7 @@ class App {
   #currentPage = null;
   #isPushSubscribed = false;
   #toastTimer = null;
+  #deferredInstallPrompt = null;
 
   constructor({ navigationDrawer, drawerButton, content }) {
     this.#content = content;
@@ -20,6 +22,8 @@ class App {
     this.#navigationDrawer = navigationDrawer;
 
     this.#setupDrawer();
+    this.#setupPwaInstallPrompt();
+    this.#setupNetworkStatusIndicator();
   }
 
   #setupDrawer() {
@@ -105,6 +109,22 @@ class App {
       brandLink.setAttribute('href', isAuthenticated ? '#/' : '#/login');
     }
 
+    const installItemHtml = this.#deferredInstallPrompt
+      ? `
+        <li>
+          <button
+            id="install-app-button"
+            class="nav-install-btn"
+            type="button"
+            title="Install aplikasi ke perangkat Anda"
+          >
+            ${downloadIcon}
+            <span>Install App</span>
+          </button>
+        </li>
+      `
+      : '';
+
     if (isAuthenticated) {
       const user = AuthModel.getUser();
       const userName = user?.name ? ` (${user.name})` : '';
@@ -112,6 +132,7 @@ class App {
       navList.innerHTML = `
         <li><a href="#/" class="${activeRoute === '/' ? 'active' : ''}">Beranda</a></li>
         <li><a href="#/about" class="${activeRoute === '/about' ? 'active' : ''}">About</a></li>
+        ${installItemHtml}
         <li>
           <button
             id="push-toggle-button"
@@ -132,6 +153,7 @@ class App {
       `;
 
       this.#setupPushNotificationToggle();
+      this.#bindInstallButton();
 
       const logoutBtn = navList.querySelector('#logout-button');
       if (logoutBtn) {
@@ -147,8 +169,83 @@ class App {
       navList.innerHTML = `
         <li><a href="#/login" class="${activeRoute === '/login' ? 'active' : ''}">Login</a></li>
         <li><a href="#/register" class="${activeRoute === '/register' ? 'active' : ''}">Register</a></li>
+        ${installItemHtml}
       `;
+      this.#bindInstallButton();
     }
+  }
+
+  #setupPwaInstallPrompt() {
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      this.#deferredInstallPrompt = event;
+      this.#updateNavigation();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      this.#deferredInstallPrompt = null;
+      this.#updateNavigation();
+      this.#showToast('Submission App berhasil diinstal ke perangkat Anda!', 'success');
+    });
+  }
+
+  #bindInstallButton() {
+    const installBtn = document.querySelector('#install-app-button');
+    if (!installBtn || !this.#deferredInstallPrompt) return;
+
+    installBtn.addEventListener('click', async () => {
+      if (!this.#deferredInstallPrompt) return;
+      installBtn.disabled = true;
+
+      try {
+        await this.#deferredInstallPrompt.prompt();
+        const { outcome } = await this.#deferredInstallPrompt.userChoice;
+        if (outcome === 'accepted') {
+          this.#showToast('Menginstal aplikasi...', 'info');
+        }
+      } catch (error) {
+        console.warn('Gagal menampilkan dialog instalasi PWA:', error);
+      } finally {
+        this.#deferredInstallPrompt = null;
+        this.#updateNavigation();
+      }
+    });
+  }
+
+  #setupNetworkStatusIndicator() {
+    const updateBanner = () => {
+      let banner = document.querySelector('#offline-status-banner');
+      if (!navigator.onLine) {
+        if (!banner) {
+          banner = document.createElement('div');
+          banner.id = 'offline-status-banner';
+          banner.className = 'offline-banner';
+          banner.setAttribute('role', 'status');
+          banner.setAttribute('aria-live', 'polite');
+          banner.textContent =
+            'Anda sedang offline — menampilkan tampilan aplikasi dan data cerita dari cache.';
+          const header = document.querySelector('.app-header');
+          if (header && header.parentNode) {
+            header.parentNode.insertBefore(banner, header.nextSibling);
+          }
+        }
+        banner.classList.remove('hidden');
+      } else if (banner) {
+        banner.classList.add('hidden');
+      }
+    };
+
+    updateBanner();
+
+    window.addEventListener('offline', () => {
+      updateBanner();
+      this.#showToast('Koneksi terputus. Beralih ke mode offline.', 'info');
+    });
+
+    window.addEventListener('online', () => {
+      updateBanner();
+      this.#showToast('Koneksi internet kembali terhubung.', 'success');
+    });
   }
 
   #renderPushButtonState(button, isSubscribed, isLoading = false) {
